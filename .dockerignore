@@ -1,8 +1,6 @@
 .git
 .github
 .codex-tasks
-test
-node_modules
 config.json
 docker-compose.yml
 README.md

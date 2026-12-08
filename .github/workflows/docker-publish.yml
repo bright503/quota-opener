@@ -20,11 +20,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-go@v5
         with:
-          node-version: 22
-      - run: npm test
-      - run: node src/cli.js --validate-config --config config.example.json
+          go-version: '1.24'
+          cache: false
+      - run: go test -race ./...
+      - run: go run ./cmd/quota-opener --validate-config --config config.example.json
 
   build-and-push:
     needs: test

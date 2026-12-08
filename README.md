@@ -1,8 +1,10 @@
 # quota-opener
 
-`quota-opener` 按各任务的 Cron 和时区调用 Codex CLI 或 Antigravity CLI，发送轻量提示词，用于在指定时间开启相应账号的 5 小时配额窗口。服务可在 Node.js 20 及以上版本离线运行配置校验和测试。
+`quota-opener` 按各任务的 Cron 和时区调用 Codex CLI 或 Antigravity CLI，发送轻量提示词，用于在指定时间开启相应账号的 5 小时配额窗口。本地配置校验和离线测试需要 Go 1.24 或更高版本。
 
 ## 构建和部署
+
+Docker 采用三阶段构建。运行时基于 `debian:bookworm-slim`，包含静态 Go 调度器、原生 `codex` 和 `agy`，以及 `ca-certificates`、`tini` 和 `tzdata`。Node.js、npm、Git 和 curl 均未进入运行时镜像。
 
 推送到 `main`、推送 `v*` 标签或在 Actions 中手动运行 **Docker publish** 时，工作流会先运行测试和示例配置校验，再将 `linux/amd64` 和 `linux/arm64` 镜像发布到 `ghcr.io/<所有者>/<仓库>`。手动运行可通过 `codex_version` 指定 Codex CLI 版本，默认使用 `latest`。默认分支构建发布 `latest` 标签。GHCR 首次发布的包默认为私有，拉取账号需要该包的读取权限。[GitHub 容器注册表文档](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
@@ -55,11 +57,11 @@ docker exec -it quota-opener agy
 ## 手动调试
 
 ```sh
-npm test
-node src/cli.js --validate-config --config config.example.json
-node src/cli.js --run-now --dry-run --config config.example.json
-node src/cli.js --run-job agy-morning --dry-run --config config.example.json
-node src/cli.js --help
+go test ./...
+go run ./cmd/quota-opener --validate-config --config config.example.json
+go run ./cmd/quota-opener --run-now --dry-run --config config.example.json
+go run ./cmd/quota-opener --run-job agy-morning --dry-run --config config.example.json
+go run ./cmd/quota-opener --help
 docker exec quota-opener quota-opener --run-job agy-morning
 ```
 
