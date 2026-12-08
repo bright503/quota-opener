@@ -1,0 +1,22 @@
+{
+  "timezone": "Asia/Shanghai",
+  "jobs": [
+    {
+      "name": "codex-morning",
+      "enabled": true,
+      "provider": "codex",
+      "cron": "30 6 * * 1-5",
+      "prompt": "仅输出：你好",
+      "timeoutSeconds": 120
+    },
+    {
+      "name": "agy-morning",
+      "enabled": true,
+      "provider": "agy",
+      "cron": "30 6 * * 1-5",
+      "prompt": "仅输出：你好",
+      "effort": "low",
+      "timeoutSeconds": 120
+    }
+  ]
+}

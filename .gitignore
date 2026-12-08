@@ -1,0 +1,5 @@
+.codex-tasks/
+config.json
+node_modules/
+*.log
+.DS_Store
