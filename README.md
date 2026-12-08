@@ -6,7 +6,7 @@
 
 Docker 采用三阶段构建。运行时基于 `debian:bookworm-slim`，包含静态 Go 调度器、原生 `codex` 和 `agy`，以及 `ca-certificates`、`tini` 和 `tzdata`。Node.js、npm、Git 和 curl 均未进入运行时镜像。
 
-推送到 `main`、推送 `v*` 标签或在 Actions 中手动运行 **Docker publish** 时，工作流会先运行测试和示例配置校验，再将 `linux/amd64` 和 `linux/arm64` 镜像发布到 `ghcr.io/<所有者>/<仓库>`。手动运行可通过 `codex_version` 指定 Codex CLI 版本，默认使用 `latest`。默认分支构建发布 `latest` 标签。GHCR 首次发布的包默认为私有，拉取账号需要该包的读取权限。[GitHub 容器注册表文档](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+推送到 `main`、推送 `v*` 标签或在 Actions 中手动运行 **Docker publish** 时，工作流会先运行测试和示例配置校验，再将 `linux/amd64` 镜像发布到 `ghcr.io/<所有者>/<仓库>`。手动运行可通过 `codex_version` 指定 Codex CLI 版本，默认使用 `latest`。默认分支构建发布 `latest` 标签。GHCR 首次发布的包默认为私有，拉取账号需要该包的读取权限。[GitHub 容器注册表文档](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
 用 GitHub 用户名登录，在密码提示处输入带有 `read:packages` 权限的 classic PAT。将示例复制为 `config.json` 并按需调整，再启动服务。
 
