@@ -28,13 +28,20 @@ type Scheduler struct {
 	opts   Options
 	runner runner.Options
 
-	mu       sync.Mutex
-	polling  *poller
-	stopped  bool
-	draining chan struct{}
-	running  map[string]struct{}
-	seen     map[string]*seenMinutes
-	active   sync.WaitGroup
+	mu           sync.Mutex
+	polling      *poller
+	stopped      bool
+	draining     chan struct{}
+	running      map[string]struct{} // Includes queued jobs to prevent overlap.
+	queue        []queuedJob
+	runningCount int
+	seen         map[string]*seenMinutes
+	active       sync.WaitGroup
+}
+
+type queuedJob struct {
+	ctx context.Context
+	job config.Job
 }
 
 type poller struct {
@@ -181,6 +188,11 @@ func (s *Scheduler) Tick(ctx context.Context, now time.Time) {
 		}
 		s.running[job.Name] = struct{}{}
 		s.active.Add(1)
+		if s.cfg.MaxConcurrency > 0 && s.runningCount >= s.cfg.MaxConcurrency {
+			s.queue = append(s.queue, queuedJob{ctx: ctx, job: job})
+			continue
+		}
+		s.runningCount++
 		go s.run(ctx, job)
 	}
 	s.mu.Unlock()
@@ -216,10 +228,24 @@ func (s *Scheduler) minutes(name string, parts cron.DateParts) map[string]struct
 func (s *Scheduler) run(ctx context.Context, job config.Job) {
 	defer s.active.Done()
 	defer func() {
+		value := recover()
 		s.mu.Lock()
+		s.runningCount--
 		delete(s.running, job.Name)
+		for len(s.queue) > 0 && s.runningCount < s.cfg.MaxConcurrency {
+			next := s.queue[0]
+			s.queue[0] = queuedJob{}
+			s.queue = s.queue[1:]
+			if next.ctx.Err() != nil {
+				delete(s.running, next.job.Name)
+				s.active.Done()
+				continue
+			}
+			s.runningCount++
+			go s.run(next.ctx, next.job)
+		}
 		s.mu.Unlock()
-		if value := recover(); value != nil {
+		if value != nil {
 			fmt.Fprintf(s.opts.WarningLogger, "%s %q: %v\n", time.Now().UTC().Format(time.RFC3339Nano), job.Name, value)
 		}
 	}()

@@ -1,5 +1,6 @@
 {
   "timezone": "Asia/Shanghai",
+  "maxConcurrency": 1,
   "jobs": [
     {
       "name": "codex-morning",

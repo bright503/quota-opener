@@ -12,9 +12,10 @@ import (
 )
 
 type Config struct {
-	Timezone string
-	Location *time.Location
-	Jobs     []Job
+	Timezone       string
+	Location       *time.Location
+	MaxConcurrency int
+	Jobs           []Job
 }
 
 type Job struct {
@@ -60,6 +61,13 @@ func Load(configPath string, lookupEnv func(string) string) (*Config, error) {
 	}
 
 	cfg := &Config{Jobs: make([]Job, 0, len(jobs))}
+	if value, ok := fields["maxConcurrency"]; ok {
+		var limit float64
+		if json.Unmarshal(value, &limit) != nil || !isPositiveInteger(limit) {
+			return nil, fmt.Errorf("maxConcurrency must be a positive integer")
+		}
+		cfg.MaxConcurrency = int(limit)
+	}
 	if zone, ok := fields["timezone"]; ok {
 		if err := json.Unmarshal(zone, &cfg.Timezone); err != nil {
 			return nil, fmt.Errorf("timezone must be a valid IANA time zone")
@@ -161,8 +169,7 @@ func parseJob(raw json.RawMessage, cfg *Config) (Job, error) {
 			}
 		}
 	}
-	// Match the integer range supported by the original JSON config loader.
-	if timeout < 1 || timeout > 1<<53-1 || math.Trunc(timeout) != timeout || float64(int(timeout)) != timeout {
+	if !isPositiveInteger(timeout) {
 		return Job{}, fmt.Errorf("timeoutSeconds must be a positive integer")
 	}
 	job.TimeoutSeconds = int(timeout)
@@ -174,6 +181,11 @@ func parseJob(raw json.RawMessage, cfg *Config) (Job, error) {
 		job.ExtraArgs = append(job.ExtraArgs, *arg)
 	}
 	return job, nil
+}
+
+func isPositiveInteger(value float64) bool {
+	// Match the integer range supported by the original JSON config loader.
+	return value >= 1 && value <= 1<<53-1 && math.Trunc(value) == value && float64(int(value)) == value
 }
 
 func loadLocation(zone string) (*time.Location, error) {

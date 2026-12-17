@@ -141,6 +141,11 @@ func parseArgs(args []string) (cliOptions, error) {
 
 func printSummary(w io.Writer, cfg *config.Config) {
 	fmt.Fprintf(w, "Timezone: %s\n", cfg.Timezone)
+	if cfg.MaxConcurrency > 0 {
+		fmt.Fprintf(w, "Max concurrency: %d\n", cfg.MaxConcurrency)
+	} else {
+		fmt.Fprintln(w, "Max concurrency: unlimited")
+	}
 	for _, job := range cfg.Jobs {
 		state := "enabled"
 		if !job.Enabled {

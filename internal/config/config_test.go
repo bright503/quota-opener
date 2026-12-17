@@ -23,6 +23,9 @@ func TestLoadDefaultsAndPathPriority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if cfg.MaxConcurrency != 0 {
+		t.Errorf("default MaxConcurrency = %d, want 0", cfg.MaxConcurrency)
+	}
 	job := cfg.Jobs[0]
 	if cfg.Timezone != "UTC" || job.Timezone != "UTC" || job.Location != cfg.Location {
 		t.Fatalf("unexpected timezones: %+v / %+v", cfg, job)
@@ -45,6 +48,34 @@ func TestLoadDefaultsAndPathPriority(t *testing.T) {
 	_, err = Load("", func(string) string { return "" })
 	if !strings.Contains(errorText(err), "/config/config.json") {
 		t.Errorf("unexpected default path result: %v", err)
+	}
+}
+
+func TestLoadMaxConcurrency(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  int
+	}{
+		{`1`, 1}, {`2`, 2}, {`2.0`, 2},
+		{`null`, 0}, {`0`, 0}, {`-1`, 0}, {`1.5`, 0},
+		{`"1"`, 0}, {`true`, 0}, {`9007199254740992`, 0},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			path := writeConfig(t, `{"maxConcurrency":`+tc.value+`,"jobs":[`+exampleJob+`]}`)
+			cfg, err := Load(path, func(string) string { return "UTC" })
+			if tc.want == 0 {
+				if !strings.Contains(errorText(err), "maxConcurrency must be a positive integer") {
+					t.Fatalf("expected positive integer error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.MaxConcurrency != tc.want {
+				t.Errorf("MaxConcurrency = %d, want %d", cfg.MaxConcurrency, tc.want)
+			}
+		})
 	}
 }
 

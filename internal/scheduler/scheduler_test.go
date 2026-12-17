@@ -3,9 +3,11 @@ package scheduler
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,6 +165,152 @@ func TestStartPollsImmediatelyAndStopWaits(t *testing.T) {
 	}
 }
 
+func TestTickLimitsConcurrency(t *testing.T) {
+	for _, limit := range []int{1, 2} {
+		t.Run(fmt.Sprintf("limit_%d", limit), func(t *testing.T) {
+			jobs := []config.Job{
+				job(t, "first", "* * * * *", "UTC"),
+				job(t, "second", "* * * * *", "UTC"),
+				job(t, "third", "* * * * *", "UTC"),
+			}
+			started := make(chan string, len(jobs))
+			release := make(chan struct{}, len(jobs))
+			defer close(release)
+			var running atomic.Int32
+			s := New(&config.Config{MaxConcurrency: limit, Jobs: jobs}, Options{
+				RunJob: func(_ context.Context, job config.Job, _ runner.Options) runner.Result {
+					if count := running.Add(1); int(count) > limit {
+						t.Errorf("%d jobs running with limit %d", count, limit)
+					}
+					defer running.Add(-1)
+					started <- job.Name
+					<-release
+					return runner.Result{}
+				},
+			})
+			s.Tick(context.Background(), instant(t, "2026-12-07T06:30:00Z"))
+			s.mu.Lock()
+			queued := len(s.queue)
+			s.mu.Unlock()
+			if want := len(jobs) - limit; queued != want {
+				t.Errorf("queued %d jobs, want %d", queued, want)
+			}
+			first := receive(t, started)
+			if limit == 1 {
+				if first != "first" {
+					t.Errorf("first run = %q, want first", first)
+				}
+				release <- struct{}{}
+				if second := receive(t, started); second != "second" {
+					t.Errorf("second run = %q, want second", second)
+				}
+			} else {
+				second := receive(t, started)
+				if (first != "first" || second != "second") && (first != "second" || second != "first") {
+					t.Errorf("initial runs = %q, %q, want first and second", first, second)
+				}
+			}
+			release <- struct{}{}
+			if third := receive(t, started); third != "third" {
+				t.Errorf("third run = %q, want third", third)
+			}
+			for range limit {
+				release <- struct{}{}
+			}
+			waitForStop(t, s)
+		})
+	}
+}
+
+func TestTickSkipsOverlapWhileQueued(t *testing.T) {
+	var logs bytes.Buffer
+	started := make(chan string, 3)
+	release := make(chan struct{}, 1)
+	defer close(release)
+	s := New(&config.Config{MaxConcurrency: 1, Jobs: []config.Job{
+		job(t, "slow", "30 * * * *", "UTC"),
+		job(t, "queued", "* * * * *", "UTC"),
+	}}, Options{
+		WarningLogger: &logs,
+		RunJob: func(_ context.Context, job config.Job, _ runner.Options) runner.Result {
+			started <- job.Name
+			if job.Name == "slow" {
+				<-release
+			}
+			return runner.Result{}
+		},
+	})
+	ctx := context.Background()
+	at := instant(t, "2026-12-07T06:30:00Z")
+	s.Tick(ctx, at)
+	if got := receive(t, started); got != "slow" {
+		t.Fatalf("first run = %q, want slow", got)
+	}
+	s.Tick(ctx, at.Add(time.Minute))
+	release <- struct{}{}
+	waitForStop(t, s)
+	if got := receive(t, started); got != "queued" || len(started) != 0 {
+		t.Errorf("expected one queued run, got %q followed by %d more runs", got, len(started))
+	}
+	if got := logs.String(); !strings.Contains(got, `Skipping "queued"`) || !strings.Contains(got, "previous run is still active") {
+		t.Errorf("unexpected overlap warning: %q", got)
+	}
+}
+
+func TestStopDropsCanceledQueuedJob(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan string, 2)
+	s := New(&config.Config{MaxConcurrency: 1, Jobs: []config.Job{
+		job(t, "running", "* * * * *", "UTC"),
+		job(t, "canceled", "* * * * *", "UTC"),
+	}}, Options{
+		RunJob: func(ctx context.Context, job config.Job, _ runner.Options) runner.Result {
+			started <- job.Name
+			<-ctx.Done()
+			return runner.Result{}
+		},
+	})
+	s.Tick(ctx, instant(t, "2026-12-07T06:30:00Z"))
+	if got := receive(t, started); got != "running" {
+		t.Fatalf("first run = %q, want running", got)
+	}
+	cancel()
+	waitForStop(t, s)
+	if len(started) != 0 {
+		t.Errorf("ran canceled queued job %q", <-started)
+	}
+	if len(s.running) != 0 {
+		t.Errorf("retained active jobs after Stop: %v", s.running)
+	}
+}
+
+func TestRunnerPanicDispatchesQueuedJob(t *testing.T) {
+	var logs bytes.Buffer
+	started := make(chan string, 1)
+	s := New(&config.Config{MaxConcurrency: 1, Jobs: []config.Job{
+		job(t, "panic", "* * * * *", "UTC"),
+		job(t, "queued", "* * * * *", "UTC"),
+	}}, Options{
+		WarningLogger: &logs,
+		RunJob: func(_ context.Context, job config.Job, _ runner.Options) runner.Result {
+			if job.Name == "panic" {
+				panic("injected failure")
+			}
+			started <- job.Name
+			return runner.Result{}
+		},
+	})
+	s.Tick(context.Background(), instant(t, "2026-12-07T06:30:00Z"))
+	waitForStop(t, s)
+	if got := receive(t, started); got != "queued" {
+		t.Errorf("run after panic = %q, want queued", got)
+	}
+	if got := logs.String(); !strings.Contains(got, `"panic": injected failure`) {
+		t.Errorf("unexpected panic warning: %q", got)
+	}
+}
+
 func TestRunnerPanicClearsRunningState(t *testing.T) {
 	var logs bytes.Buffer
 	s := New(&config.Config{Jobs: []config.Job{job(t, "retry", "* * * * *", "UTC")}}, Options{
@@ -179,6 +327,16 @@ func TestRunnerPanicClearsRunningState(t *testing.T) {
 	if got := strings.Count(logs.String(), `"retry": injected failure`); got != 2 {
 		t.Errorf("wanted two runs, got %d in %q", got, logs.String())
 	}
+}
+
+func waitForStop(t *testing.T, s *Scheduler) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		s.Stop()
+		close(done)
+	}()
+	receive(t, done)
 }
 
 func job(t *testing.T, name, expr, zone string) config.Job {

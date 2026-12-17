@@ -50,12 +50,25 @@ func TestValidateConfigCLI(t *testing.T) {
 		{"-c" + path, "--validate-config"},
 	} {
 		code, stdout, stderr := runCLI(args...)
-		if code != 0 || !strings.Contains(stdout, "Configuration is valid.") || !strings.Contains(stdout, `"disabled" [agy, disabled]`) || stderr != "" {
+		if code != 0 || !strings.Contains(stdout, "Configuration is valid.") ||
+			!strings.Contains(stdout, "Max concurrency: unlimited\n") || !strings.Contains(stdout, `"disabled" [agy, disabled]`) || stderr != "" {
 			t.Errorf("%v = %d, %q, %q", args, code, stdout, stderr)
 		}
 	}
 	if code, _, stderr := runCLI("--validate-config", "-c", path+".missing"); code != 1 || !strings.Contains(stderr, "cannot read config") {
 		t.Errorf("validation of missing config: %d, %q", code, stderr)
+	}
+}
+
+func TestValidateConfigCLIMaxConcurrency(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	data := `{"timezone":"UTC","maxConcurrency":2,"jobs":[{"name":"test","provider":"codex","cron":"* * * * *"}]}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := runCLI("--validate-config", "--config", path)
+	if code != 0 || !strings.Contains(stdout, "Max concurrency: 2\n") || stderr != "" {
+		t.Errorf("validation with maxConcurrency: %d, %q, %q", code, stdout, stderr)
 	}
 }
 

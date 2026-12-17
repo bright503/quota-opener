@@ -40,6 +40,7 @@ docker exec -it quota-opener agy
 | 字段 | 说明 |
 | --- | --- |
 | `timezone` | 顶层默认时区，可选。依次回退到 `TZ` 和 `Asia/Shanghai`。 |
+| `maxConcurrency` | 顶层可选正整数，限制调度器同时运行的任务数。省略时无限制，达到上限时任务按先进先出（FIFO）顺序排队。 |
 | `jobs` | 必填，至少包含一个任务。 |
 | `jobs[].name` | 必填，非空且唯一。 |
 | `jobs[].enabled` | 可选，布尔值，默认 `true`。 |
